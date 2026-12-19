@@ -1,0 +1,6 @@
+:root { font-family: system-ui, sans-serif; color: #1c1f24; background: #f5f6f8; }
+body { margin: 0; }
+.layout { display: grid; grid-template-columns: 1fr 1fr; min-height: 100vh; }
+.chat, .panel { padding: 24px; }
+.panel { background: #fff; border-left: 1px solid #e2e5ea; }
+.muted { color: #6b7280; }

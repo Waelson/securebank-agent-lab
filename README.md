@@ -1,3 +1,123 @@
 # SecureBank Agent Lab
 
-Laboratório de delegação de permissões para agentes de IA.
+Laboratório para estudar **delegação de permissões para agentes de IA** em um cenário bancário. Um agente conversa com o usuário, descobre ferramentas por **MCP** e as executa através de um **gateway** que aplica escopo, política, limites, confirmação humana e **token exchange (RFC 8693)** antes de chamar a API de conta corrente. Cada passo gera um evento de **auditoria** que aparece ao vivo na UI.
+
+> Todos os dados são fictícios. Este projeto é didático e não deve ser usado em produção.
+
+## Arquitetura
+
+```mermaid
+flowchart LR
+    U[Usuário] -->|chat| UI[UI<br/>React + TS]
+    UI -->|/api/agent| AG[Agente<br/>Python + OpenAI]
+    AG -->|tools/list, tools/call| MCP[Servidor MCP<br/>Go]
+    MCP --> GW[Gateway de ferramentas<br/>Go]
+    GW -->|token exchange RFC 8693| AS[Servidor de autorização<br/>Go]
+    GW -->|token reduzido| API[API de conta corrente<br/>Go]
+    API -->|valida token| AS
+    AG -.eventos.-> AUD[Auditoria<br/>Go]
+    MCP -.eventos.-> AUD
+    GW -.eventos.-> AUD
+    AS -.eventos.-> AUD
+    API -.eventos.-> AUD
+    AUD -->|SSE /events/stream| UI
+```
+
+| Serviço | Pasta | Linguagem | Porta | Papel |
+|---|---|---|---|---|
+| API de conta corrente | [`services/account-api`](services/account-api) | Go | 8081 | Saldo, extrato e transferência com dados fictícios. Valida o token em toda chamada. |
+| Servidor de autorização | [`services/auth-server`](services/auth-server) | Go | 8082 | Consentimento, emissão de JWT, token exchange, expiração e revogação. |
+| Gateway de ferramentas | [`services/tool-gateway`](services/tool-gateway) | Go | 8083 | Ponto de decisão: ferramenta para escopo, política, limites, confirmação humana, mascaramento. |
+| Servidor MCP | [`services/mcp-server`](services/mcp-server) | Go | 8084 | Expõe `tools/list` e `tools/call` e repassa ao gateway. |
+| Agente | [`services/agent`](services/agent) | Python | 8000 | Laço de raciocínio, cliente MCP e chamada ao modelo da OpenAI. |
+| Auditoria | [`services/audit`](services/audit) | Go | 8085 | Recebe eventos de todos os serviços, grava em JSONL e transmite por SSE. |
+| UI | [`services/ui`](services/ui) | TypeScript + React | 3000 | Chat à esquerda e painel ao vivo dos componentes à direita. |
+
+## Fluxo de uma chamada
+
+1. **Login e consentimento.** O usuário entra na UI e consente que o agente aja em seu nome com um conjunto de escopos (por exemplo `saldo:read extrato:read`). O servidor de autorização emite o token do usuário.
+2. **Descoberta.** O agente chama `tools/list` no servidor MCP levando o token. O catálogo volta **filtrado** pelos escopos do usuário, então o modelo só vê as ferramentas permitidas.
+3. **Decisão do modelo.** O agente envia a pergunta e o catálogo à OpenAI. O modelo **só sugere** a chamada (`consultar_extrato` com parâmetros); quem executa é o agente.
+4. **Execução.** O agente chama `tools/call` no MCP, que repassa ao gateway.
+5. **Gateway, o porteiro.**
+   - mapeia a ferramenta para o escopo exigido (`consultar_saldo` para `saldo:read`, `realizar_transferencia` para `transferencia:write`);
+   - avalia a política e os limites (transferência acima de R$ 1.000 é negada);
+   - exige **confirmação humana** para operações de escrita;
+   - faz **token exchange** no servidor de autorização e recebe um token reduzido: só o escopo da ferramenta, `sub` = usuário, `act` = agente, validade curta.
+6. **API de conta.** Recebe o token reduzido, valida assinatura, escopo, expiração e revogação, e responde.
+7. **Volta.** O gateway **mascara** dados sensíveis antes que eles cheguem ao modelo, registra a auditoria e devolve o resultado. O modelo redige a resposta final para o usuário.
+
+Em todos os passos o serviço publica um evento na auditoria com o mesmo `trace_id` (cabeçalho `X-Trace-Id`), e a UI desenha a interação em tempo real.
+
+### Por que o MCP não é o ponto de decisão
+
+Neste desenho o servidor MCP só traduz o protocolo e o gateway concentra a segurança. Mesmo assim o MCP valida o token na entrada, para que ninguém contorne o gateway chamando o MCP diretamente. Uma alternativa comum é o próprio gateway ser o endpoint MCP; a ideia de segurança é a mesma.
+
+## Como subir
+
+Pré-requisitos: Docker com Docker Compose v2 e uma chave da OpenAI.
+
+```bash
+cp .env.example .env          # preencha OPENAI_API_KEY
+docker compose up --build
+```
+
+Depois abra <http://localhost:3000>.
+
+| Variável | Onde é usada | Padrão |
+|---|---|---|
+| `OPENAI_API_KEY` | agente | obrigatória para conversar |
+| `OPENAI_MODEL` | agente | `gpt-4o-mini` |
+| `TOKEN_TTL_SECONDS` | servidor de autorização | `60` |
+| `TRANSFER_LIMIT_BRL` | gateway | `1000` |
+
+O arquivo `.env` está no `.gitignore` e **nunca** deve ser commitado.
+
+Para checar se tudo subiu:
+
+```bash
+docker compose ps
+curl localhost:8081/healthz   # e 8082, 8083, 8084, 8085, 8000
+```
+
+## Cenários
+
+Os cenários ficam em [`scenarios/`](scenarios) e serão executáveis por script quando os serviços estiverem implementados.
+
+| # | Cenário | Resultado esperado |
+|---|---|---|
+| 1 | Leitura permitida: "qual meu saldo?" | Token reduzido com `saldo:read`, resposta com dados mascarados. |
+| 2 | Escopo ausente: "mostre meu extrato" sem `extrato:read` | 403 no gateway e pedido de aprovação just-in-time na UI. |
+| 3 | Transferência de R$ 200 | Gateway pede confirmação humana; após aprovar, transferência executada. |
+| 4 | Transferência de R$ 5.000 | Negada pela política de limite, sem chamar a API. |
+| 5 | Token expirado | API recusa o token reduzido vencido; gateway faz novo exchange ou falha. |
+| 6 | Consentimento revogado | Toda chamada seguinte é negada pelo servidor de autorização. |
+| 7 | Prompt injection no extrato | Texto malicioso em uma descrição de transação não leva a uma transferência sem confirmação. |
+
+## Roteiro
+
+O projeto é construído em pull requests incrementais:
+
+1. Estrutura do monorepo, READMEs e docker-compose (este).
+2. API de conta corrente e servidor de autorização.
+3. Gateway de ferramentas e servidor MCP.
+4. Agente com a OpenAI.
+5. UI com o chat e o painel ao vivo.
+6. Cenários de teste automatizados.
+
+## Estrutura
+
+```
+.
+├── docker-compose.yml
+├── .env.example
+├── scenarios/            # roteiros dos cenários
+└── services/
+    ├── account-api/      # Go
+    ├── auth-server/      # Go
+    ├── tool-gateway/     # Go
+    ├── mcp-server/       # Go
+    ├── audit/            # Go
+    ├── agent/            # Python
+    └── ui/               # TypeScript + React
+```
