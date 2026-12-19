@@ -73,6 +73,12 @@ def user_token(authorization: str = Header(default="")) -> str:
     return token
 
 
+def trace_id(x_trace_id: str = Header(default="")) -> str:
+    """A UI pode mandar o próprio trace, para seguir a conversa no painel."""
+    t = x_trace_id.strip()
+    return t if 0 < len(t) <= 64 and t.replace("-", "").isalnum() else ""
+
+
 def token_sub(token: str) -> str:
     """Lê o sub sem validar: só para amarrar a conversa ao usuário. Quem
     valida o token de verdade são o MCP e o gateway."""
@@ -100,10 +106,10 @@ def healthz() -> dict[str, Any]:
 
 
 @app.post("/chat")
-async def chat(req: ChatRequest, token: str = Depends(user_token), agent: Agent = Depends(get_agent)) -> dict[str, Any]:
+async def chat(req: ChatRequest, token: str = Depends(user_token), trace: str = Depends(trace_id), agent: Agent = Depends(get_agent)) -> dict[str, Any]:
     try:
         conv = agent.conversation(req.conversation_id, token_sub(token))
-        return serialize(await agent.chat(conv, req.message, token))
+        return serialize(await agent.chat(conv, req.message, token, trace))
     except ConversationNotFound as exc:
         raise HTTPException(404, str(exc)) from exc
     except ConversationForbidden as exc:
@@ -113,10 +119,10 @@ async def chat(req: ChatRequest, token: str = Depends(user_token), agent: Agent 
 
 
 @app.post("/chat/{conversation_id}/resume")
-async def resume(conversation_id: str, req: ResumeRequest, token: str = Depends(user_token), agent: Agent = Depends(get_agent)) -> dict[str, Any]:
+async def resume(conversation_id: str, req: ResumeRequest, token: str = Depends(user_token), trace: str = Depends(trace_id), agent: Agent = Depends(get_agent)) -> dict[str, Any]:
     try:
         conv = agent.conversation(conversation_id, token_sub(token))
-        return serialize(await agent.resume(conv, req.decision, token))
+        return serialize(await agent.resume(conv, req.decision, token, trace))
     except ConversationNotFound as exc:
         raise HTTPException(404, str(exc)) from exc
     except ConversationForbidden as exc:
