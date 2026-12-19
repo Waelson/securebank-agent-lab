@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: Testes Go (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [account-api, auth-server, tool-gateway, mcp-server, audit]
+    defaults:
+      run:
+        working-directory: services/${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: services/${{ matrix.service }}/go.mod
+          cache: false
+      - run: go vet ./...
+      - run: go test ./...
+
+  agent:
+    name: Testes do agente
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/agent
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - run: pytest
+
+  ui:
+    name: Build da UI
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/ui
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - run: npm ci
+      - run: npm run build
+
+  scenarios:
+    name: Cenários contra o docker-compose
+    needs: [go, agent, ui]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      # Senha aleatória gerada na hora; sem OPENAI_API_KEY o cenário 7b é pulado.
+      - name: Gerar .env
+        run: |
+          cp .env.example .env
+          sed -i "s/^DEMO_USER_PASSWORD=.*/DEMO_USER_PASSWORD=$(openssl rand -hex 16)/" .env
+      - run: ./scripts/run-scenarios.sh -v
+        env:
+          KEEP_UP: "1"
+      - name: Logs dos serviços
+        if: failure()
+        run: docker compose logs --no-color
