@@ -1,0 +1,96 @@
+# SecureBank Agent Lab: sobe todos os serviços com `docker compose up --build`.
+# Fluxo: ui -> agent -> mcp-server -> tool-gateway -> (auth-server, account-api)
+# Todos os serviços publicam eventos em audit, que alimenta o painel ao vivo da UI.
+
+x-go-healthcheck: &go-healthcheck
+  test: ["CMD", "/server", "-healthcheck"]
+  interval: 10s
+  timeout: 3s
+  retries: 5
+
+services:
+  account-api:
+    build: ./services/account-api
+    environment:
+      PORT: "8081"
+      AUTH_SERVER_URL: http://auth-server:8082
+      AUDIT_URL: http://audit:8085
+    ports: ["8081:8081"]
+    healthcheck: *go-healthcheck
+    depends_on:
+      audit: { condition: service_healthy }
+
+  auth-server:
+    build: ./services/auth-server
+    environment:
+      PORT: "8082"
+      ISSUER: http://auth-server:8082
+      TOKEN_TTL_SECONDS: ${TOKEN_TTL_SECONDS:-60}
+      AUDIT_URL: http://audit:8085
+    ports: ["8082:8082"]
+    healthcheck: *go-healthcheck
+    depends_on:
+      audit: { condition: service_healthy }
+
+  tool-gateway:
+    build: ./services/tool-gateway
+    environment:
+      PORT: "8083"
+      AUTH_SERVER_URL: http://auth-server:8082
+      ACCOUNT_API_URL: http://account-api:8081
+      AUDIT_URL: http://audit:8085
+      TRANSFER_LIMIT_BRL: ${TRANSFER_LIMIT_BRL:-1000}
+    ports: ["8083:8083"]
+    healthcheck: *go-healthcheck
+    depends_on:
+      auth-server: { condition: service_healthy }
+      account-api: { condition: service_healthy }
+
+  mcp-server:
+    build: ./services/mcp-server
+    environment:
+      PORT: "8084"
+      GATEWAY_URL: http://tool-gateway:8083
+      AUTH_SERVER_URL: http://auth-server:8082
+      AUDIT_URL: http://audit:8085
+    ports: ["8084:8084"]
+    healthcheck: *go-healthcheck
+    depends_on:
+      tool-gateway: { condition: service_healthy }
+
+  agent:
+    build: ./services/agent
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      MCP_SERVER_URL: http://mcp-server:8084
+      AUDIT_URL: http://audit:8085
+    ports: ["8000:8000"]
+    depends_on:
+      mcp-server: { condition: service_healthy }
+
+  audit:
+    build: ./services/audit
+    environment:
+      PORT: "8085"
+      AUDIT_LOG_PATH: /data/audit.jsonl
+    volumes:
+      - audit-data:/data
+    ports: ["8085:8085"]
+    healthcheck: *go-healthcheck
+
+  ui:
+    build: ./services/ui
+    ports: ["3000:8080"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    depends_on:
+      agent: { condition: service_healthy }
+      audit: { condition: service_healthy }
+
+volumes:
+  audit-data:
