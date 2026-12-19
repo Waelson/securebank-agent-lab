@@ -2,6 +2,13 @@
 # Fluxo: ui -> agent -> mcp-server -> tool-gateway -> (auth-server, account-api)
 # Todos os serviços publicam eventos em audit, que alimenta o painel ao vivo da UI.
 
+# Segredos dos clientes OAuth. Os padrões servem só para o laboratório;
+# sobrescreva no .env se quiser.
+x-client-secrets: &client-secrets
+  AGENT_CLIENT_SECRET: ${AGENT_CLIENT_SECRET:-agent-secret}
+  GATEWAY_CLIENT_SECRET: ${GATEWAY_CLIENT_SECRET:-gateway-secret}
+  ACCOUNT_API_CLIENT_SECRET: ${ACCOUNT_API_CLIENT_SECRET:-account-api-secret}
+
 x-go-healthcheck: &go-healthcheck
   test: ["CMD", "/server", "-healthcheck"]
   interval: 10s
@@ -14,15 +21,19 @@ services:
     environment:
       PORT: "8081"
       AUTH_SERVER_URL: http://auth-server:8082
+      AUTH_ISSUER: http://auth-server:8082
+      ACCOUNT_API_CLIENT_SECRET: ${ACCOUNT_API_CLIENT_SECRET:-account-api-secret}
       AUDIT_URL: http://audit:8085
     ports: ["8081:8081"]
     healthcheck: *go-healthcheck
     depends_on:
       audit: { condition: service_healthy }
+      auth-server: { condition: service_healthy }
 
   auth-server:
     build: ./services/auth-server
     environment:
+      <<: *client-secrets
       PORT: "8082"
       ISSUER: http://auth-server:8082
       TOKEN_TTL_SECONDS: ${TOKEN_TTL_SECONDS:-60}
@@ -36,6 +47,7 @@ services:
     build: ./services/tool-gateway
     environment:
       PORT: "8083"
+      GATEWAY_CLIENT_SECRET: ${GATEWAY_CLIENT_SECRET:-gateway-secret}
       AUTH_SERVER_URL: http://auth-server:8082
       ACCOUNT_API_URL: http://account-api:8081
       AUDIT_URL: http://audit:8085
@@ -64,6 +76,7 @@ services:
       - path: .env
         required: false
     environment:
+      AGENT_CLIENT_SECRET: ${AGENT_CLIENT_SECRET:-agent-secret}
       MCP_SERVER_URL: http://mcp-server:8084
       AUDIT_URL: http://audit:8085
     ports: ["8000:8000"]

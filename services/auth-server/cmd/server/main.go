@@ -1,12 +1,13 @@
 // Command server inicia o serviço auth-server: servidor de autorização (consentimento, token exchange, revogação).
 //
-// Esta é a casca inicial do serviço: sobe o HTTP, expõe /healthz e
-// registra logs estruturados em JSON. As rotas de negócio entram nos
-// próximos pull requests.
+// Gera um par de chaves RSA a cada inicialização (os tokens antigos deixam
+// de valer quando o serviço reinicia, o que é aceitável no laboratório).
 package main
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -14,8 +15,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/Waelson/securebank-agent-lab/services/auth-server/internal/audit"
+	"github.com/Waelson/securebank-agent-lab/services/auth-server/internal/server"
+	"github.com/Waelson/securebank-agent-lab/services/auth-server/internal/store"
 )
 
 const serviceName = "auth-server"
@@ -32,7 +38,29 @@ func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("service", serviceName)
 	slog.SetDefault(logger)
 
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		logger.Error("falha ao gerar chave", "err", err)
+		os.Exit(1)
+	}
+	ttl, err := strconv.Atoi(getenv("TOKEN_TTL_SECONDS", "60"))
+	if err != nil || ttl <= 0 {
+		logger.Error("TOKEN_TTL_SECONDS inválido")
+		os.Exit(1)
+	}
+	st := store.New(store.Secrets{
+		Agent:      getenv("AGENT_CLIENT_SECRET", "agent-secret"),
+		Gateway:    getenv("GATEWAY_CLIENT_SECRET", "gateway-secret"),
+		AccountAPI: getenv("ACCOUNT_API_CLIENT_SECRET", "account-api-secret"),
+	})
+	srvAuth := server.New(server.Config{
+		Issuer:      getenv("ISSUER", "http://auth-server:8082"),
+		DelegateTTL: time.Duration(ttl) * time.Second,
+		SessionTTL:  30 * time.Minute,
+	}, st, key, "sb-"+strconv.FormatInt(time.Now().Unix(), 36), audit.New(os.Getenv("AUDIT_URL"), serviceName))
+
 	mux := http.NewServeMux()
+	srvAuth.Routes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "service": serviceName})

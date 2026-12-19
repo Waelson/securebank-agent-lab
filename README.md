@@ -73,6 +73,15 @@ Depois abra <http://localhost:3000>.
 
 O arquivo `.env` está no `.gitignore` e **nunca** deve ser commitado.
 
+### Ver o caminho do token sem o agente
+
+Com o servidor de autorização e a API de pé, o script abaixo faz o papel do gateway e mostra cada passo: login, consentimento, actor token, token exchange, chamada à API, 403 por escopo, aprovação just-in-time e revogação. Requer `curl` e `jq`.
+
+```bash
+docker compose up --build -d auth-server account-api
+./scripts/demo-delegacao.sh
+```
+
 Para checar se tudo subiu:
 
 ```bash
@@ -98,8 +107,8 @@ Os cenários ficam em [`scenarios/`](scenarios) e serão executáveis por script
 
 O projeto é construído em pull requests incrementais:
 
-1. Estrutura do monorepo, READMEs e docker-compose (este).
-2. API de conta corrente e servidor de autorização.
+1. Estrutura do monorepo, READMEs e docker-compose. ✅
+2. API de conta corrente e servidor de autorização. ✅
 3. Gateway de ferramentas e servidor MCP.
 4. Agente com a OpenAI.
 5. UI com o chat e o painel ao vivo.
@@ -112,6 +121,7 @@ O projeto é construído em pull requests incrementais:
 ├── docker-compose.yml
 ├── .env.example
 ├── scenarios/            # roteiros dos cenários
+├── scripts/              # demonstrações por linha de comando
 └── services/
     ├── account-api/      # Go
     ├── auth-server/      # Go
