@@ -5,6 +5,7 @@ import (
 	"crypto/rsa"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -30,6 +31,13 @@ const (
 	UseUser      = "user"
 	UseActor     = "actor"
 	UseDelegated = "delegated"
+	UseStepUp    = "step_up"
+
+	// StepUpHeader leva o token de reautenticação nas ações que ampliam
+	// poder (consentimento e aprovação de escrita).
+	StepUpHeader = "X-Step-Up-Token"
+	// StepUpTTL é a validade do token de reautenticação.
+	StepUpTTL = 2 * time.Minute
 )
 
 // Config reúne os parâmetros do servidor.
@@ -103,6 +111,10 @@ func (s *Server) passwordGrant(w http.ResponseWriter, r *http.Request, trace str
 		oauthError(w, http.StatusBadRequest, "invalid_grant", "usuário ou senha inválidos", nil)
 		return
 	}
+	if f.Get("purpose") == "step_up" {
+		s.stepUpGrant(w, u, f.Get("approval_id"), trace)
+		return
+	}
 	scopes := u.Entitlements
 	if req := strings.Fields(f.Get("scope")); len(req) > 0 {
 		scopes = intersect(req, u.Entitlements)
@@ -118,6 +130,45 @@ func (s *Server) passwordGrant(w http.ResponseWriter, r *http.Request, trace str
 	}
 	s.audit.Emit(audit.Event{TraceID: trace, Type: "login", Decision: "allowed", Detail: map[string]any{"sub": u.ID, "scope": strings.Join(scopes, " ")}})
 	writeToken(w, tok, exp.Sub(now), scopes, "")
+}
+
+// stepUpGrant emite um token curto, de uso único, que prova que o próprio
+// usuário acabou de digitar a senha. O agente carrega o token do usuário
+// para fazer o exchange, mas não conhece a senha; por isso toda ação que
+// amplia o poder do agente exige este token.
+func (s *Server) stepUpGrant(w http.ResponseWriter, u store.User, approvalID, trace string) {
+	now := s.now()
+	c := jwt.Claims{
+		"sub": u.ID, "aud": []string{AudienceSecureBank}, "client_id": "securebank-ui",
+		"token_use": UseStepUp, "amr": []string{"pwd"}, "auth_time": now.Unix(),
+	}
+	if approvalID != "" {
+		c["approval_id"] = approvalID
+	}
+	tok, exp, err := s.issue(c, now, StepUpTTL)
+	if err != nil {
+		oauthError(w, http.StatusInternalServerError, "server_error", err.Error(), nil)
+		return
+	}
+	s.audit.Emit(audit.Event{TraceID: trace, Type: "step_up", Decision: "allowed", Detail: map[string]any{"sub": u.ID, "approval_id": approvalID}})
+	writeToken(w, tok, exp.Sub(now), nil, "")
+}
+
+// consumeStepUp valida o token de reautenticação do cabeçalho e o gasta.
+func (s *Server) consumeStepUp(r *http.Request, sub string) error {
+	tok := r.Header.Get(StepUpHeader)
+	if tok == "" {
+		return errors.New("reautenticação necessária: envie " + StepUpHeader)
+	}
+	c, err := s.verify(tok, s.now())
+	if err != nil {
+		return fmt.Errorf("token de reautenticação inválido: %w", err)
+	}
+	if c.String("token_use") != UseStepUp || c.String("sub") != sub {
+		return errors.New("token de reautenticação não pertence ao usuário")
+	}
+	s.st.RevokeJTI(c.String("jti"), s.now())
+	return nil
 }
 
 // clientCredentialsGrant emite o actor token que identifica o agente.
@@ -235,7 +286,8 @@ type consentRequest struct {
 }
 
 // handleGrantConsent registra o consentimento ou soma escopos a ele
-// (aprovação just-in-time). Exige o token do próprio usuário.
+// (aprovação just-in-time). Exige o token do usuário e um token de
+// reautenticação (step-up), que o agente não consegue obter.
 func (s *Server) handleGrantConsent(w http.ResponseWriter, r *http.Request) {
 	trace := audit.TraceID(w, r)
 	user, ok := s.userFromBearer(w, r)
@@ -253,6 +305,11 @@ func (s *Server) handleGrantConsent(w http.ResponseWriter, r *http.Request) {
 	}
 	if missing := minus(req.Scopes, user.Scopes()); len(missing) > 0 {
 		oauthError(w, http.StatusForbidden, "insufficient_scope", "o usuário não possui estes escopos", map[string]any{"missing_scopes": missing})
+		return
+	}
+	if err := s.consumeStepUp(r, user.String("sub")); err != nil {
+		s.audit.Emit(audit.Event{TraceID: trace, Type: "consent_granted", Decision: "denied", Detail: map[string]any{"sub": user.String("sub"), "reason": err.Error()}})
+		oauthError(w, http.StatusUnauthorized, "step_up_required", err.Error(), nil)
 		return
 	}
 	c := s.st.GrantConsent(user.String("sub"), req.ClientID, req.Scopes, s.now())
