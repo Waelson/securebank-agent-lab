@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -203,8 +204,21 @@ func (g *Gateway) handleInvoke(w http.ResponseWriter, r *http.Request) {
 		ev("policy", "allowed", map[string]any{"check": "limit", "amount": formatBRL(call.Amount), "limit": formatBRL(g.cfg.TransferLimitCents)})
 	}
 
-	// 4. Confirmação humana para escrita.
+	// 4. Confirmação humana para escrita. Antes de pedir a confirmação, o
+	// gateway confere o consentimento, para não pedir ao usuário que
+	// confirme algo que depois seria negado.
 	if tool.Write {
+		scopes, err := g.exchanger.consentScopes(r.Context(), c.userTok, c.act, trace)
+		if err != nil {
+			ev("tool_result", "denied", map[string]any{"reason": "upstream_error", "message": err.Error()})
+			writeJSON(w, http.StatusBadGateway, map[string]any{"status": "upstream_error", "message": err.Error(), "tool": name})
+			return
+		}
+		if !slices.Contains(scopes, tool.Scope) {
+			deny(http.StatusForbidden, "consent_required", "escopo fora do consentimento", map[string]any{"missing_scopes": []string{tool.Scope}, "scope": tool.Scope})
+			return
+		}
+		ev("policy", "allowed", map[string]any{"check": "consent", "scope": tool.Scope})
 		if req.ApprovalID == "" {
 			ap := g.approvals.create(c.sub, c.act, name, req.Arguments, call.Summary)
 			ev("confirmation_required", "pending", map[string]any{"approval_id": ap.ID, "summary": ap.Summary})

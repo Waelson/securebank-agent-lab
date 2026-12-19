@@ -83,7 +83,8 @@ services:
         required: false
     environment:
       AGENT_CLIENT_SECRET: ${AGENT_CLIENT_SECRET:-agent-secret}
-      MCP_SERVER_URL: http://mcp-server:8084
+      MCP_SERVER_URL: http://mcp-server:8084/mcp
+      AUTH_SERVER_URL: http://auth-server:8082
       AUDIT_URL: http://audit:8085
     ports: ["8000:8000"]
     depends_on:

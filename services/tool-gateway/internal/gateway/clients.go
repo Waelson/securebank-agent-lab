@@ -70,6 +70,31 @@ func (e *exchanger) exchange(ctx context.Context, subject, actor, scope, audienc
 	}, nil
 }
 
+// consentScopes lê o consentimento vigente do usuário para o agente.
+func (e *exchanger) consentScopes(ctx context.Context, userToken, actor, trace string) ([]string, error) {
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, e.authURL+"/consent?client_id="+url.QueryEscape(actor), nil)
+	req.Header.Set("Authorization", "Bearer "+userToken)
+	req.Header.Set(audit.TraceHeader, trace)
+	resp, err := e.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("consentimento: status %d", resp.StatusCode)
+	}
+	var out struct {
+		Scopes []string `json:"scopes"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, err
+	}
+	return out.Scopes, nil
+}
+
 // accountClient chama a API de conta corrente.
 type accountClient struct {
 	baseURL string
