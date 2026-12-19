@@ -32,9 +32,12 @@ services:
 
   auth-server:
     build: ./services/auth-server
+    # A senha dos usuários de demonstração vem só do .env (DEMO_USER_PASSWORD).
+    env_file:
+      - path: .env
+        required: true
     environment:
       <<: *client-secrets
-      DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:?defina DEMO_USER_PASSWORD no .env (veja .env.example)}
       PORT: "8082"
       ISSUER: http://auth-server:8082
       TOKEN_TTL_SECONDS: ${TOKEN_TTL_SECONDS:-60}

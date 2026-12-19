@@ -10,7 +10,10 @@ set -euo pipefail
 # Lê DEMO_USER_PASSWORD e os segredos do .env da raiz, se existir.
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 if [[ -f "$ROOT/.env" ]]; then set -a; source "$ROOT/.env"; set +a; fi
-: "${DEMO_USER_PASSWORD:?defina DEMO_USER_PASSWORD no .env}"
+if [[ -z "${DEMO_USER_PASSWORD:-}" ]]; then
+  echo "Defina DEMO_USER_PASSWORD no .env (veja .env.example)." >&2
+  exit 1
+fi
 
 AUTH=${AUTH:-http://localhost:8082}
 API=${API:-http://localhost:8081}
