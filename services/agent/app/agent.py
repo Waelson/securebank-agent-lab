@@ -114,8 +114,8 @@ class Agent:
         self.conversations[conv.id] = conv
         return conv
 
-    async def chat(self, conv: Conversation, message: str, user_token: str) -> TurnResult:
-        trace = new_trace()
+    async def chat(self, conv: Conversation, message: str, user_token: str, trace: str = "") -> TurnResult:
+        trace = trace or new_trace()
         result = TurnResult(conversation_id=conv.id, trace_id=trace)
         # Uma nova mensagem com algo pendente cancela o pendente.
         carry = self._drop_pending(conv)
@@ -125,8 +125,8 @@ class Agent:
         items: list[dict[str, Any]] = carry + [{"role": "user", "content": message}]
         return await self._loop(conv, mcp, tools, items, result)
 
-    async def resume(self, conv: Conversation, decision: str, user_token: str) -> TurnResult:
-        trace = new_trace()
+    async def resume(self, conv: Conversation, decision: str, user_token: str, trace: str = "") -> TurnResult:
+        trace = trace or new_trace()
         result = TurnResult(conversation_id=conv.id, trace_id=trace)
         p = conv.pending
         if p is None:

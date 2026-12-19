@@ -4,6 +4,8 @@ Laboratório para estudar **delegação de permissões para agentes de IA** em u
 
 > Todos os dados são fictícios. Este projeto é didático e não deve ser usado em produção.
 
+![UI: chat à esquerda, painel ao vivo à direita](docs/ui.png)
+
 ## Arquitetura
 
 ```mermaid
@@ -66,7 +68,7 @@ cp .env.example .env          # preencha OPENAI_API_KEY e DEMO_USER_PASSWORD
 docker compose up --build
 ```
 
-Depois abra <http://localhost:3000>.
+Depois abra <http://localhost:3000> e entre como `ana` com a senha de `DEMO_USER_PASSWORD`. O [README da UI](services/ui/README.md#roteiro-sugerido) tem um roteiro pelos cenários.
 
 | Variável | Onde é usada | Padrão |
 |---|---|---|
@@ -102,7 +104,7 @@ curl localhost:8081/healthz   # e 8082, 8083, 8084, 8085, 8000
 
 ## Cenários
 
-Os cenários ficam em [`scenarios/`](scenarios) e serão executáveis por script quando os serviços estiverem implementados.
+Todos podem ser vistos na UI (veja o [roteiro sugerido](services/ui/README.md#roteiro-sugerido)) ou por linha de comando com `scripts/demo-mcp.sh`. O detalhe de cada um está em [`scenarios/`](scenarios).
 
 | # | Cenário | Resultado esperado |
 |---|---|---|
@@ -122,7 +124,7 @@ O projeto é construído em pull requests incrementais:
 2. API de conta corrente e servidor de autorização. ✅
 3. Gateway de ferramentas e servidor MCP. ✅
 4. Agente com a OpenAI. ✅
-5. UI com o chat e o painel ao vivo.
+5. UI com o chat e o painel ao vivo, e o serviço de auditoria. ✅
 6. Cenários de teste automatizados.
 
 ## Estrutura
@@ -130,6 +132,7 @@ O projeto é construído em pull requests incrementais:
 ```
 .
 ├── docker-compose.yml
+├── docs/                 # imagens da documentação
 ├── .env.example
 ├── scenarios/            # roteiros dos cenários
 ├── scripts/              # demonstrações por linha de comando
