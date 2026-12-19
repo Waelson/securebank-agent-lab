@@ -104,7 +104,13 @@ curl localhost:8081/healthz   # e 8082, 8083, 8084, 8085, 8000
 
 ## Cenários
 
-Todos podem ser vistos na UI (veja o [roteiro sugerido](services/ui/README.md#roteiro-sugerido)) ou por linha de comando com `scripts/demo-mcp.sh`. O detalhe de cada um está em [`scenarios/`](scenarios).
+Todos podem ser vistos na UI (veja o [roteiro sugerido](services/ui/README.md#roteiro-sugerido)) ou por linha de comando com `scripts/demo-mcp.sh`, e todos viram testes automatizados contra os serviços reais:
+
+```bash
+./scripts/run-scenarios.sh   # sobe o compose com TOKEN_TTL_SECONDS=3 e roda o pytest
+```
+
+O detalhe de cada teste está em [`scenarios/`](scenarios). O mesmo roda no GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) junto com os testes Go, os do agente e o build da UI, com uma senha gerada na hora e sem chave da OpenAI (o cenário 7b com o modelo real é pulado).
 
 | # | Cenário | Resultado esperado |
 |---|---|---|
@@ -125,7 +131,7 @@ O projeto é construído em pull requests incrementais:
 3. Gateway de ferramentas e servidor MCP. ✅
 4. Agente com a OpenAI. ✅
 5. UI com o chat e o painel ao vivo, e o serviço de auditoria. ✅
-6. Cenários de teste automatizados.
+6. Cenários de teste automatizados e CI. ✅
 
 ## Estrutura
 
@@ -134,7 +140,7 @@ O projeto é construído em pull requests incrementais:
 ├── docker-compose.yml
 ├── docs/                 # imagens da documentação
 ├── .env.example
-├── scenarios/            # roteiros dos cenários
+├── scenarios/            # testes automatizados dos cenários (pytest)
 ├── scripts/              # demonstrações por linha de comando
 └── services/
     ├── account-api/      # Go
