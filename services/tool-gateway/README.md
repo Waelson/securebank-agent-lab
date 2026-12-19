@@ -27,7 +27,7 @@ O catálogo (`GET /tools`) só mostra as ferramentas cujo escopo o usuário **po
 2. **Mapeamento ferramenta para escopo:** o usuário precisa possuir o escopo. Falha: `403 not_entitled`.
 3. **Validação dos argumentos.** Falha: `400 invalid_arguments`.
 4. **Limite:** transferência acima de `TRANSFER_LIMIT_BRL` é negada **sem chamar a API**. Falha: `403 limit_exceeded`.
-5. **Confirmação humana** para escrita:
+5. **Confirmação humana** para escrita. Antes de criar a confirmação, o gateway confere o consentimento (`GET /consent` no servidor de autorização), para não pedir ao usuário que confirme algo que seria negado depois:
    - sem `approval_id`, o gateway cria uma confirmação e responde `202 confirmation_required` com o resumo (`Transferir R$ 200,00 para a conta 9999-9`);
    - o usuário aprova em `POST /approvals/{id}`, o que exige **step-up** (veja abaixo);
    - o agente repete a chamada com o `approval_id`. A confirmação vale **uma vez** e só para **os mesmos argumentos**; antes de aprovada responde `409 confirmation_pending`, e depois de usada, recusada ou expirada (5 min) responde `403`.

@@ -29,7 +29,7 @@ flowchart LR
 | Servidor de autorização | [`services/auth-server`](services/auth-server) | Go | 8082 | Consentimento, emissão de JWT, token exchange, expiração e revogação. |
 | Gateway de ferramentas | [`services/tool-gateway`](services/tool-gateway) | Go | 8083 | Ponto de decisão: ferramenta para escopo, política, limites, confirmação humana, mascaramento. |
 | Servidor MCP | [`services/mcp-server`](services/mcp-server) | Go | 8084 | Expõe `tools/list` e `tools/call` e repassa ao gateway. |
-| Agente | [`services/agent`](services/agent) | Python | 8000 | Laço de raciocínio, cliente MCP e chamada ao modelo da OpenAI. |
+| Agente | [`services/agent`](services/agent) | Python | 8000 | Laço de raciocínio, cliente MCP e chamada ao modelo da OpenAI (Responses API). |
 | Auditoria | [`services/audit`](services/audit) | Go | 8085 | Recebe eventos de todos os serviços, grava em JSONL e transmite por SSE. |
 | UI | [`services/ui`](services/ui) | TypeScript + React | 3000 | Chat à esquerda e painel ao vivo dos componentes à direita. |
 
@@ -71,7 +71,7 @@ Depois abra <http://localhost:3000>.
 | Variável | Onde é usada | Padrão |
 |---|---|---|
 | `OPENAI_API_KEY` | agente | obrigatória para conversar |
-| `OPENAI_MODEL` | agente | `gpt-4o-mini` |
+| `OPENAI_MODEL` | agente | `gpt-6-luna` |
 | `DEMO_USER_PASSWORD` | servidor de autorização | obrigatória: senha dos usuários `ana` e `bruno` |
 | `TOKEN_TTL_SECONDS` | servidor de autorização | `60` |
 | `TRANSFER_LIMIT_BRL` | gateway | `1000` |
@@ -121,7 +121,7 @@ O projeto é construído em pull requests incrementais:
 1. Estrutura do monorepo, READMEs e docker-compose. ✅
 2. API de conta corrente e servidor de autorização. ✅
 3. Gateway de ferramentas e servidor MCP. ✅
-4. Agente com a OpenAI.
+4. Agente com a OpenAI. ✅
 5. UI com o chat e o painel ao vivo.
 6. Cenários de teste automatizados.
 

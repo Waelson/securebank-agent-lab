@@ -7,9 +7,13 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     openai_api_key: str = ""
-    openai_model: str = "gpt-4o-mini"
-    mcp_server_url: str = "http://mcp-server:8084"
+    openai_model: str = "gpt-6-luna"
+    mcp_server_url: str = "http://mcp-server:8084/mcp"
+    auth_server_url: str = "http://auth-server:8082"
+    agent_client_id: str = "securebank-agent"
+    agent_client_secret: str = "agent-secret"
     audit_url: str = "http://audit:8085"
+    max_steps: int = 6
     port: int = 8000
 
 

@@ -54,7 +54,7 @@ func New(now func() time.Time) *Bank {
 	day := func(d int) time.Time { return time.Date(2026, 12, d, 10, 0, 0, 0, time.UTC) }
 	return &Bank{
 		now: now,
-		seq: 100,
+		seq: 1000,
 		accounts: map[string]*Account{
 			"ana": {
 				ID: "ana", Holder: "Ana Souza", CPF: "123.456.789-09", Branch: "0001", Number: "12345-6",
