@@ -1,0 +1,24 @@
+# Segredos
+.env
+.env.*
+!.env.example
+
+# Go
+bin/
+*.test
+*.out
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# Node
+node_modules/
+dist/
+
+# Editores e SO
+.idea/
+.vscode/
+.DS_Store
