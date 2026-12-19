@@ -1,8 +1,7 @@
 // Command server inicia o serviço tool-gateway: gateway de ferramentas (escopo, política, limites, confirmação, mascaramento).
 //
-// Esta é a casca inicial do serviço: sobe o HTTP, expõe /healthz e
-// registra logs estruturados em JSON. As rotas de negócio entram nos
-// próximos pull requests.
+// Pipeline de cada ferramenta: autenticação, escopo, limite, confirmação
+// humana, token exchange, chamada à API, mascaramento e auditoria.
 package main
 
 import (
@@ -14,8 +13,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/Waelson/securebank-agent-lab/services/tool-gateway/internal/audit"
+	"github.com/Waelson/securebank-agent-lab/services/tool-gateway/internal/authn"
+	"github.com/Waelson/securebank-agent-lab/services/tool-gateway/internal/gateway"
 )
 
 const serviceName = "tool-gateway"
@@ -32,7 +36,26 @@ func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("service", serviceName)
 	slog.SetDefault(logger)
 
+	limit, err := strconv.ParseInt(getenv("TRANSFER_LIMIT_BRL", "1000"), 10, 64)
+	if err != nil || limit <= 0 {
+		logger.Error("TRANSFER_LIMIT_BRL inválido")
+		os.Exit(1)
+	}
+	authURL := getenv("AUTH_SERVER_URL", "http://auth-server:8082")
+	secret := getenv("GATEWAY_CLIENT_SECRET", "gateway-secret")
+	httpClient := &http.Client{Timeout: 5 * time.Second}
+	verifier := &authn.Verifier{
+		AuthURL: authURL, Issuer: getenv("AUTH_ISSUER", "http://auth-server:8082"),
+		ClientID: "tool-gateway", ClientSecret: secret, HTTP: httpClient, Now: time.Now,
+	}
+	gw := gateway.New(gateway.Config{
+		AuthURL: authURL, AccountURL: getenv("ACCOUNT_API_URL", "http://account-api:8081"),
+		ClientID: "tool-gateway", ClientSecret: secret,
+		TransferLimitCents: limit * 100, ApprovalTTL: 5 * time.Minute,
+	}, verifier, httpClient, audit.New(os.Getenv("AUDIT_URL"), serviceName))
+
 	mux := http.NewServeMux()
+	gw.Routes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "service": serviceName})

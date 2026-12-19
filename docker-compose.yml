@@ -53,6 +53,7 @@ services:
       PORT: "8083"
       GATEWAY_CLIENT_SECRET: ${GATEWAY_CLIENT_SECRET:-gateway-secret}
       AUTH_SERVER_URL: http://auth-server:8082
+      AUTH_ISSUER: http://auth-server:8082
       ACCOUNT_API_URL: http://account-api:8081
       AUDIT_URL: http://audit:8085
       TRANSFER_LIMIT_BRL: ${TRANSFER_LIMIT_BRL:-1000}
@@ -68,6 +69,7 @@ services:
       PORT: "8084"
       GATEWAY_URL: http://tool-gateway:8083
       AUTH_SERVER_URL: http://auth-server:8082
+      AUTH_ISSUER: http://auth-server:8082
       AUDIT_URL: http://audit:8085
     ports: ["8084:8084"]
     healthcheck: *go-healthcheck

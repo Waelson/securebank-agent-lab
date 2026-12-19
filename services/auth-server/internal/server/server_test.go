@@ -16,11 +16,12 @@ import (
 )
 
 type fixture struct {
-	t    *testing.T
-	srv  *Server
-	h    http.Handler
-	now  time.Time
-	pass string
+	t         *testing.T
+	srv       *Server
+	h         http.Handler
+	now       time.Time
+	pass      string
+	stepUpTok string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -54,6 +55,9 @@ func (f *fixture) do(method, path string, form url.Values, json_ string, bearer 
 	req := httptest.NewRequest(method, path, body)
 	if ct != "" {
 		req.Header.Set("Content-Type", ct)
+	}
+	if f.stepUpTok != "" {
+		req.Header.Set(StepUpHeader, f.stepUpTok)
 	}
 	if bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+bearer)
@@ -91,8 +95,23 @@ func (f *fixture) actor() string {
 	return out["access_token"].(string)
 }
 
+func (f *fixture) stepUp(user string) string {
+	code, out := f.do("POST", "/token", url.Values{"grant_type": {"password"}, "client_id": {"securebank-ui"}, "username": {user}, "password": {f.pass}, "purpose": {"step_up"}}, "", "", noAuth)
+	if code != 200 {
+		f.t.Fatalf("step-up %s: %d %v", user, code, out)
+	}
+	return out["access_token"].(string)
+}
+
+// consent faz o consentimento com step-up, como a UI faz.
 func (f *fixture) consent(userTok string, scopes ...string) (int, map[string]any) {
+	return f.consentWith(userTok, f.stepUp(f.claims(userTok).String("sub")), scopes...)
+}
+
+func (f *fixture) consentWith(userTok, stepUp string, scopes ...string) (int, map[string]any) {
 	b, _ := json.Marshal(map[string]any{"client_id": "securebank-agent", "scopes": scopes})
+	f.stepUpTok = stepUp
+	defer func() { f.stepUpTok = "" }()
 	return f.do("POST", "/consent", nil, string(b), userTok, noAuth)
 }
 
@@ -237,5 +256,33 @@ func TestLoginInvalido(t *testing.T) {
 	code, out := f.do("POST", "/token", url.Values{"grant_type": {"password"}, "client_id": {"securebank-ui"}, "username": {"ana"}, "password": {f.pass + "x"}}, "", "", noAuth)
 	if code != 400 || out["error"] != "invalid_grant" {
 		t.Errorf("%d %v", code, out)
+	}
+}
+
+func TestConsentimentoExigeStepUp(t *testing.T) {
+	f := newFixture(t)
+	ana, bruno := f.login("ana"), f.login("bruno")
+
+	// O agente tem o token do usuário, mas sem a senha não consegue step-up.
+	if code, out := f.consentWith(ana, "", "saldo:read"); code != 401 || out["error"] != "step_up_required" {
+		t.Errorf("sem step-up: %d %v", code, out)
+	}
+	if code, _ := f.consentWith(ana, ana, "saldo:read"); code != 401 {
+		t.Error("token de usuário não serve como step-up")
+	}
+	if code, _ := f.consentWith(ana, f.stepUp("bruno"), "saldo:read"); code != 401 {
+		t.Error("step-up de outro usuário não serve")
+	}
+	_ = bruno
+
+	su := f.stepUp("ana")
+	if code, out := f.consentWith(ana, su, "saldo:read"); code != 200 {
+		t.Fatalf("com step-up: %d %v", code, out)
+	}
+	if code, _ := f.consentWith(ana, su, "extrato:read"); code != 401 {
+		t.Error("step-up é de uso único")
+	}
+	if code, _ := f.exchange(su, f.actor(), "saldo:read", gateway); code != 400 {
+		t.Error("step-up não serve como subject_token")
 	}
 }

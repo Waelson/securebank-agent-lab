@@ -42,10 +42,14 @@ flowchart LR
 5. **Gateway, o porteiro.**
    - mapeia a ferramenta para o escopo exigido (`consultar_saldo` para `saldo:read`, `realizar_transferencia` para `transferencia:write`);
    - avalia a política e os limites (transferência acima de R$ 1.000 é negada);
-   - exige **confirmação humana** para operações de escrita;
+   - exige **confirmação humana** para operações de escrita, com reautenticação (step-up) para aprovar;
    - faz **token exchange** no servidor de autorização e recebe um token reduzido: só o escopo da ferramenta, `sub` = usuário, `act` = agente, validade curta.
 6. **API de conta.** Recebe o token reduzido, valida assinatura, escopo, expiração e revogação, e responde.
 7. **Volta.** O gateway **mascara** dados sensíveis antes que eles cheguem ao modelo, registra a auditoria e devolve o resultado. O modelo redige a resposta final para o usuário.
+
+### O que o agente não consegue fazer sozinho
+
+O agente carrega o token do usuário para o exchange. Por isso, tudo que **amplia** o poder dele (consentir um escopo, aprovar uma transferência) exige também um token de **step-up**, que o servidor de autorização só emite quando o usuário digita a senha de novo. O agente nunca conhece a senha, então nem ele nem um prompt injection conseguem se autoaprovar. A confirmação vale uma vez e só para os argumentos aprovados.
 
 Em todos os passos o serviço publica um evento na auditoria com o mesmo `trace_id` (cabeçalho `X-Trace-Id`), e a UI desenha a interação em tempo real.
 
@@ -74,14 +78,20 @@ Depois abra <http://localhost:3000>.
 
 O arquivo `.env` está no `.gitignore` e **nunca** deve ser commitado.
 
-### Ver o caminho do token sem o agente
+### Rodar os cenários sem o agente
 
-Com o servidor de autorização e a API de pé, o script abaixo faz o papel do gateway e mostra cada passo: login, consentimento, actor token, token exchange, chamada à API, 403 por escopo, aprovação just-in-time e revogação. Requer `curl` e `jq`.
+Dois scripts percorrem os cenários por linha de comando. Requerem `curl` e `jq` e leem o `.env`.
 
 ```bash
-docker compose up --build -d auth-server account-api
+# Pelo MCP, como o agente faria: cenários 1, 2, 3, 4, 6 e 7.
+docker compose up --build -d mcp-server
+./scripts/demo-mcp.sh
+
+# Só o caminho do token, fazendo o papel do gateway.
 ./scripts/demo-delegacao.sh
 ```
+
+Para ver a expiração (cenário 5), suba com `TOKEN_TTL_SECONDS=3`, faça duas leituras com intervalo maior que 3 segundos e veja o evento `delegated_token_expired` nos logs do gateway (`docker compose logs tool-gateway`).
 
 Para checar se tudo subiu:
 
@@ -110,7 +120,7 @@ O projeto é construído em pull requests incrementais:
 
 1. Estrutura do monorepo, READMEs e docker-compose. ✅
 2. API de conta corrente e servidor de autorização. ✅
-3. Gateway de ferramentas e servidor MCP.
+3. Gateway de ferramentas e servidor MCP. ✅
 4. Agente com a OpenAI.
 5. UI com o chat e o painel ao vivo.
 6. Cenários de teste automatizados.

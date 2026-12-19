@@ -1,8 +1,6 @@
 // Command server inicia o serviço mcp-server: servidor MCP (tools/list e tools/call).
 //
-// Esta é a casca inicial do serviço: sobe o HTTP, expõe /healthz e
-// registra logs estruturados em JSON. As rotas de negócio entram nos
-// próximos pull requests.
+// Expõe o endpoint MCP em POST /mcp e repassa as ferramentas ao gateway.
 package main
 
 import (
@@ -14,8 +12,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
+
+	"github.com/Waelson/securebank-agent-lab/services/mcp-server/internal/audit"
+	"github.com/Waelson/securebank-agent-lab/services/mcp-server/internal/authn"
+	"github.com/Waelson/securebank-agent-lab/services/mcp-server/internal/mcp"
 )
 
 const serviceName = "mcp-server"
@@ -32,7 +35,27 @@ func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("service", serviceName)
 	slog.SetDefault(logger)
 
+	httpClient := &http.Client{Timeout: 10 * time.Second}
+	var origins []string
+	for _, o := range strings.Split(os.Getenv("ALLOWED_ORIGINS"), ",") {
+		if o = strings.TrimSpace(o); o != "" {
+			origins = append(origins, o)
+		}
+	}
+	server := &mcp.Server{
+		GatewayURL: getenv("GATEWAY_URL", "http://tool-gateway:8083"),
+		Verifier: &authn.Verifier{
+			AuthURL: getenv("AUTH_SERVER_URL", "http://auth-server:8082"),
+			Issuer:  getenv("AUTH_ISSUER", "http://auth-server:8082"),
+			HTTP:    httpClient, Now: time.Now,
+		},
+		HTTP:           httpClient,
+		Audit:          audit.New(os.Getenv("AUDIT_URL"), serviceName),
+		AllowedOrigins: origins,
+	}
+
 	mux := http.NewServeMux()
+	server.Routes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "service": serviceName})

@@ -35,8 +35,15 @@ step "1. Login da Ana (token do usuário)"
 USER_TOKEN=$(curl -s "$AUTH/token" -d grant_type=password -d client_id=securebank-ui -d username=ana --data-urlencode password="$DEMO_USER_PASSWORD" | jq -r .access_token)
 claims "$USER_TOKEN"
 
-step "2. Ana consente que o agente leia o saldo"
-curl -s "$AUTH/consent" -H "Authorization: Bearer $USER_TOKEN" -H 'Content-Type: application/json' \
+# Consentir amplia o poder do agente, então exige reautenticação (step-up):
+# um token curto, de uso único, que só quem sabe a senha obtém.
+step_up() {
+  curl -s "$AUTH/token" -d grant_type=password -d client_id=securebank-ui -d username=ana \
+    --data-urlencode password="$DEMO_USER_PASSWORD" -d purpose=step_up | jq -r .access_token
+}
+
+step "2. Ana consente (com step-up) que o agente leia o saldo"
+curl -s "$AUTH/consent" -H "Authorization: Bearer $USER_TOKEN" -H "X-Step-Up-Token: $(step_up)" -H 'Content-Type: application/json' \
   -d '{"client_id":"securebank-agent","scopes":["saldo:read"]}' | jq -c '{consent_id, scopes}'
 
 step "3. Agente obtém o próprio token (actor token)"
@@ -56,8 +63,8 @@ curl -s -w ' HTTP %{http_code}\n' "$API/accounts/ana/statement" -H "Authorizatio
 step "7. Pedir extrato:read sem consentimento é negado (cenário 2)"
 exchange extrato:read | jq -c .
 
-step "8. Ana aprova just-in-time e o exchange passa"
-curl -s "$AUTH/consent" -H "Authorization: Bearer $USER_TOKEN" -H 'Content-Type: application/json' \
+step "8. Ana aprova just-in-time (com step-up) e o exchange passa"
+curl -s "$AUTH/consent" -H "Authorization: Bearer $USER_TOKEN" -H "X-Step-Up-Token: $(step_up)" -H 'Content-Type: application/json' \
   -d '{"client_id":"securebank-agent","scopes":["extrato:read"]}' | jq -c '{consent_id, scopes}'
 STATEMENT_TOKEN=$(exchange extrato:read | jq -r .access_token)
 curl -s "$API/accounts/ana/statement?limit=2" -H "Authorization: Bearer $STATEMENT_TOKEN" | jq -c '.lancamentos | map({descricao, valor})'

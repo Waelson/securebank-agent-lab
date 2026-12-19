@@ -11,8 +11,18 @@ JWT, JWKS e as regras de troca usam só a biblioteca padrão do Go, para que o c
 | **Usuário** (`token_use=user`) | login na UI (`grant_type=password`) | usuário | `securebank` | tudo que o usuário possui | 30 min |
 | **Ator** (`token_use=actor`) | agente com `client_credentials` | `securebank-agent` | `securebank` | nenhum | 30 min |
 | **Reduzido** (`token_use=delegated`) | gateway com token exchange | usuário | `account-api` | só o escopo da ferramenta | `TOKEN_TTL_SECONDS` |
+| **Step-up** (`token_use=step_up`) | usuário digita a senha de novo (`purpose=step_up`) | usuário | `securebank` | nenhum | 2 min, uso único |
 
 O token reduzido também traz `act.sub` (o agente que age em nome do usuário, RFC 8693 seção 4.1), `client_id` (o gateway) e `cid` (o consentimento de origem, usado na revogação). Ele nunca vive mais que o token do usuário.
+
+## Step-up: o que o agente não consegue fazer sozinho
+
+O agente carrega o token do usuário, porque precisa dele como `subject_token` no exchange. Então toda ação que **amplia** o poder do agente exige também um token de step-up no cabeçalho `X-Step-Up-Token`:
+
+- conceder ou ampliar consentimento (`POST /consent`, inclusive a aprovação just-in-time);
+- aprovar uma transferência no gateway.
+
+O step-up é obtido com o mesmo `grant_type=password`, acrescentando `purpose=step_up` (e, opcionalmente, `approval_id` para amarrá-lo a uma confirmação). Ele vale 2 minutos e é gasto no primeiro uso. Como exige a senha, o agente e qualquer prompt injection ficam de fora. Ações que **reduzem** poder (revogar consentimento, recusar uma transferência) não exigem step-up.
 
 ## Regras do token exchange
 
@@ -46,8 +56,8 @@ Os dados são fictícios e ficam em memória; o par de chaves RSA é gerado a ca
 | Método | Rota | Autenticação | Descrição |
 |---|---|---|---|
 | GET | `/healthz` | nenhuma | Saúde do serviço. |
-| POST | `/token` | depende do grant | `password`, `client_credentials` e `urn:ietf:params:oauth:grant-type:token-exchange`. |
-| POST | `/consent` | Bearer do usuário | Cria o consentimento ou soma escopos a ele (aprovação just-in-time). Corpo: `{"client_id":"securebank-agent","scopes":["saldo:read"]}`. |
+| POST | `/token` | depende do grant | `password` (login, ou step-up com `purpose=step_up`), `client_credentials` e `urn:ietf:params:oauth:grant-type:token-exchange`. |
+| POST | `/consent` | Bearer do usuário + `X-Step-Up-Token` | Cria o consentimento ou soma escopos a ele (aprovação just-in-time). Corpo: `{"client_id":"securebank-agent","scopes":["saldo:read"]}`. Sem step-up: `401 step_up_required`. |
 | GET | `/consent?client_id=` | Bearer do usuário | Consentimento ativo. |
 | DELETE | `/consent?client_id=` | Bearer do usuário | Revoga o consentimento e todo token reduzido derivado dele. Um novo consentimento recebe outro id. |
 | POST | `/revoke` | nenhuma | Revoga um token pelo `jti` (RFC 7009). |
