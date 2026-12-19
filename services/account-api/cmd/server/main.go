@@ -1,8 +1,7 @@
 // Command server inicia o serviço account-api: API de conta corrente simulada.
 //
-// Esta é a casca inicial do serviço: sobe o HTTP, expõe /healthz e
-// registra logs estruturados em JSON. As rotas de negócio entram nos
-// próximos pull requests.
+// Toda rota de conta exige um token reduzido emitido pelo servidor de
+// autorização, validado localmente e por introspecção.
 package main
 
 import (
@@ -16,6 +15,10 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+
+	"github.com/Waelson/securebank-agent-lab/services/account-api/internal/api"
+	"github.com/Waelson/securebank-agent-lab/services/account-api/internal/audit"
+	"github.com/Waelson/securebank-agent-lab/services/account-api/internal/bank"
 )
 
 const serviceName = "account-api"
@@ -32,7 +35,18 @@ func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil)).With("service", serviceName)
 	slog.SetDefault(logger)
 
+	verifier := &api.RemoteVerifier{
+		AuthURL:      getenv("AUTH_SERVER_URL", "http://auth-server:8082"),
+		Issuer:       getenv("AUTH_ISSUER", "http://auth-server:8082"),
+		Audience:     "account-api",
+		ClientID:     "account-api",
+		ClientSecret: getenv("ACCOUNT_API_CLIENT_SECRET", "account-api-secret"),
+		HTTP:         &http.Client{Timeout: 3 * time.Second},
+		Now:          time.Now,
+	}
+
 	mux := http.NewServeMux()
+	api.New(bank.New(time.Now), verifier, audit.New(os.Getenv("AUDIT_URL"), serviceName)).Routes(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "service": serviceName})

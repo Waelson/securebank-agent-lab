@@ -58,7 +58,7 @@ Neste desenho o servidor MCP só traduz o protocolo e o gateway concentra a segu
 Pré-requisitos: Docker com Docker Compose v2 e uma chave da OpenAI.
 
 ```bash
-cp .env.example .env          # preencha OPENAI_API_KEY
+cp .env.example .env          # preencha OPENAI_API_KEY e DEMO_USER_PASSWORD
 docker compose up --build
 ```
 
@@ -68,10 +68,20 @@ Depois abra <http://localhost:3000>.
 |---|---|---|
 | `OPENAI_API_KEY` | agente | obrigatória para conversar |
 | `OPENAI_MODEL` | agente | `gpt-4o-mini` |
+| `DEMO_USER_PASSWORD` | servidor de autorização | obrigatória: senha dos usuários `ana` e `bruno` |
 | `TOKEN_TTL_SECONDS` | servidor de autorização | `60` |
 | `TRANSFER_LIMIT_BRL` | gateway | `1000` |
 
 O arquivo `.env` está no `.gitignore` e **nunca** deve ser commitado.
+
+### Ver o caminho do token sem o agente
+
+Com o servidor de autorização e a API de pé, o script abaixo faz o papel do gateway e mostra cada passo: login, consentimento, actor token, token exchange, chamada à API, 403 por escopo, aprovação just-in-time e revogação. Requer `curl` e `jq`.
+
+```bash
+docker compose up --build -d auth-server account-api
+./scripts/demo-delegacao.sh
+```
 
 Para checar se tudo subiu:
 
@@ -98,8 +108,8 @@ Os cenários ficam em [`scenarios/`](scenarios) e serão executáveis por script
 
 O projeto é construído em pull requests incrementais:
 
-1. Estrutura do monorepo, READMEs e docker-compose (este).
-2. API de conta corrente e servidor de autorização.
+1. Estrutura do monorepo, READMEs e docker-compose. ✅
+2. API de conta corrente e servidor de autorização. ✅
 3. Gateway de ferramentas e servidor MCP.
 4. Agente com a OpenAI.
 5. UI com o chat e o painel ao vivo.
@@ -112,6 +122,7 @@ O projeto é construído em pull requests incrementais:
 ├── docker-compose.yml
 ├── .env.example
 ├── scenarios/            # roteiros dos cenários
+├── scripts/              # demonstrações por linha de comando
 └── services/
     ├── account-api/      # Go
     ├── auth-server/      # Go
