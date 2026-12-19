@@ -32,10 +32,12 @@ Uma troca só é aceita se **todas** valerem:
 | `tool-gateway` | gateway | token exchange e introspecção |
 | `account-api` | recurso | introspecção |
 
-| Usuário | Senha | Escopos que possui |
-|---|---|---|
-| `ana` | `ana123` | `saldo:read extrato:read transferencia:write cartao:read` |
-| `bruno` | `bruno123` | `saldo:read extrato:read` |
+| Usuário | Escopos que possui |
+|---|---|
+| `ana` | `saldo:read extrato:read transferencia:write cartao:read` |
+| `bruno` | `saldo:read extrato:read` |
+
+A senha dos dois é a de `DEMO_USER_PASSWORD`, definida no `.env`. O código guarda só o hash SHA-256 dela, e o serviço não sobe sem essa variável.
 
 Os dados são fictícios e ficam em memória; o par de chaves RSA é gerado a cada inicialização, então reiniciar o serviço invalida todos os tokens.
 
@@ -71,6 +73,7 @@ O roteiro completo, do login à revogação, está em [`scripts/demo-delegacao.s
 |---|---|---|
 | `PORT` | `8082` | Porta HTTP. |
 | `ISSUER` | `http://auth-server:8082` | Valor do `iss` nos tokens. |
+| `DEMO_USER_PASSWORD` | obrigatória | Senha dos usuários `ana` e `bruno`. |
 | `TOKEN_TTL_SECONDS` | `60` | Validade do token reduzido. |
 | `AGENT_CLIENT_SECRET` | `agent-secret` | Segredo do cliente `securebank-agent`. |
 | `GATEWAY_CLIENT_SECRET` | `gateway-secret` | Segredo do cliente `tool-gateway`. |
@@ -87,7 +90,7 @@ Fora do Docker (Go 1.24+):
 
 ```bash
 cd services/auth-server
-PORT=8082 ISSUER=http://localhost:8082 go run ./cmd/server
+PORT=8082 ISSUER=http://localhost:8082 DEMO_USER_PASSWORD=escolha-uma go run ./cmd/server
 go test ./...
 ```
 

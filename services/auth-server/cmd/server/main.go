@@ -48,10 +48,16 @@ func main() {
 		logger.Error("TOKEN_TTL_SECONDS inválido")
 		os.Exit(1)
 	}
+	demoPassword := os.Getenv("DEMO_USER_PASSWORD")
+	if demoPassword == "" {
+		logger.Error("defina DEMO_USER_PASSWORD (senha dos usuários de demonstração) no .env")
+		os.Exit(1)
+	}
 	st := store.New(store.Secrets{
-		Agent:      getenv("AGENT_CLIENT_SECRET", "agent-secret"),
-		Gateway:    getenv("GATEWAY_CLIENT_SECRET", "gateway-secret"),
-		AccountAPI: getenv("ACCOUNT_API_CLIENT_SECRET", "account-api-secret"),
+		DemoPassword: demoPassword,
+		Agent:        getenv("AGENT_CLIENT_SECRET", "agent-secret"),
+		Gateway:      getenv("GATEWAY_CLIENT_SECRET", "gateway-secret"),
+		AccountAPI:   getenv("ACCOUNT_API_CLIENT_SECRET", "account-api-secret"),
 	})
 	srvAuth := server.New(server.Config{
 		Issuer:      getenv("ISSUER", "http://auth-server:8082"),

@@ -4,6 +4,7 @@ package store
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"slices"
@@ -24,7 +25,7 @@ const (
 type User struct {
 	ID           string
 	Name         string
-	Password     string
+	PasswordHash [32]byte // SHA-256; a senha em texto nunca fica no código
 	Entitlements []string // escopos que o usuário pode conceder
 }
 
@@ -56,18 +57,21 @@ type Store struct {
 	revokedJTI map[string]time.Time
 }
 
-// Secrets são os segredos dos clientes confidenciais.
+// Secrets são os segredos dos clientes confidenciais e a senha dos
+// usuários de demonstração, todos vindos de variáveis de ambiente.
 type Secrets struct {
 	Agent, Gateway, AccountAPI string
+	DemoPassword               string
 }
 
 // New cria o store com os dados fictícios do laboratório.
 func New(s Secrets) *Store {
+	pw := sha256.Sum256([]byte(s.DemoPassword))
 	all := []string{"saldo:read", "extrato:read", "transferencia:write", "cartao:read"}
 	st := &Store{
 		users: map[string]User{
-			"ana":   {ID: "ana", Name: "Ana Souza", Password: "ana123", Entitlements: all},
-			"bruno": {ID: "bruno", Name: "Bruno Lima", Password: "bruno123", Entitlements: []string{"saldo:read", "extrato:read"}},
+			"ana":   {ID: "ana", Name: "Ana Souza", PasswordHash: pw, Entitlements: all},
+			"bruno": {ID: "bruno", Name: "Bruno Lima", PasswordHash: pw, Entitlements: []string{"saldo:read", "extrato:read"}},
 		},
 		clients: map[string]Client{
 			"securebank-ui":    {ID: "securebank-ui", Kind: KindPublic},
@@ -85,7 +89,8 @@ func New(s Secrets) *Store {
 // Authenticate confere usuário e senha.
 func (s *Store) Authenticate(username, password string) (User, bool) {
 	u, ok := s.users[username]
-	if !ok || subtle.ConstantTimeCompare([]byte(u.Password), []byte(password)) != 1 {
+	h := sha256.Sum256([]byte(password))
+	if !ok || password == "" || subtle.ConstantTimeCompare(u.PasswordHash[:], h[:]) != 1 {
 		return User{}, false
 	}
 	return u, true

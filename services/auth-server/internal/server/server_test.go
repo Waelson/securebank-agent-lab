@@ -16,10 +16,11 @@ import (
 )
 
 type fixture struct {
-	t   *testing.T
-	srv *Server
-	h   http.Handler
-	now time.Time
+	t    *testing.T
+	srv  *Server
+	h    http.Handler
+	now  time.Time
+	pass string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -28,8 +29,8 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st := store.New(store.Secrets{Agent: "a", Gateway: "g", AccountAPI: "r"})
-	f := &fixture{t: t, now: time.Unix(1_800_000_000, 0)}
+	f := &fixture{t: t, now: time.Unix(1_800_000_000, 0), pass: store.NewJTI()}
+	st := store.New(store.Secrets{Agent: "a", Gateway: "g", AccountAPI: "r", DemoPassword: f.pass})
 	f.srv = New(Config{Issuer: "http://auth", DelegateTTL: 60 * time.Second, SessionTTL: 30 * time.Minute}, st, key, "k1", nil)
 	f.srv.SetClock(func() time.Time { return f.now })
 	mux := http.NewServeMux()
@@ -74,8 +75,8 @@ var (
 	api     = [2]string{"account-api", "r"}
 )
 
-func (f *fixture) login(user, pass string) string {
-	code, out := f.do("POST", "/token", url.Values{"grant_type": {"password"}, "client_id": {"securebank-ui"}, "username": {user}, "password": {pass}}, "", "", noAuth)
+func (f *fixture) login(user string) string {
+	code, out := f.do("POST", "/token", url.Values{"grant_type": {"password"}, "client_id": {"securebank-ui"}, "username": {user}, "password": {f.pass}}, "", "", noAuth)
 	if code != 200 {
 		f.t.Fatalf("login %s: %d %v", user, code, out)
 	}
@@ -116,7 +117,7 @@ func (f *fixture) claims(tok string) jwt.Claims {
 
 func TestTokenExchangeReduzEscopo(t *testing.T) {
 	f := newFixture(t)
-	user, actor := f.login("ana", "ana123"), f.actor()
+	user, actor := f.login("ana"), f.actor()
 	if code, out := f.consent(user, "saldo:read", "extrato:read"); code != 200 {
 		t.Fatalf("consent: %d %v", code, out)
 	}
@@ -135,7 +136,7 @@ func TestTokenExchangeReduzEscopo(t *testing.T) {
 
 func TestTokenExchangeNegaForaDoConsentimento(t *testing.T) {
 	f := newFixture(t)
-	user, actor := f.login("ana", "ana123"), f.actor()
+	user, actor := f.login("ana"), f.actor()
 	f.consent(user, "saldo:read")
 
 	code, out := f.exchange(user, actor, "extrato:read", gateway)
@@ -158,7 +159,7 @@ func TestTokenExchangeNegaForaDoConsentimento(t *testing.T) {
 
 func TestTokenExchangeRegras(t *testing.T) {
 	f := newFixture(t)
-	ana, bruno, actor := f.login("ana", "ana123"), f.login("bruno", "bruno123"), f.actor()
+	ana, bruno, actor := f.login("ana"), f.login("bruno"), f.actor()
 	f.consent(ana, "saldo:read")
 
 	if code, out := f.exchange(ana, actor, "saldo:read", agent); code != 401 {
@@ -180,7 +181,7 @@ func TestTokenExchangeRegras(t *testing.T) {
 
 func TestExpiracaoERevogacao(t *testing.T) {
 	f := newFixture(t)
-	user, actor := f.login("ana", "ana123"), f.actor()
+	user, actor := f.login("ana"), f.actor()
 	f.consent(user, "saldo:read")
 	_, out := f.exchange(user, actor, "saldo:read", gateway)
 	delegated := out["access_token"].(string)
@@ -222,7 +223,7 @@ func TestExpiracaoERevogacao(t *testing.T) {
 
 func TestRevogarTokenPeloJTI(t *testing.T) {
 	f := newFixture(t)
-	user := f.login("ana", "ana123")
+	user := f.login("ana")
 	if code, _ := f.do("POST", "/revoke", url.Values{"token": {user}}, "", "", noAuth); code != 200 {
 		t.Fatal("revoke deveria responder 200")
 	}
@@ -233,7 +234,7 @@ func TestRevogarTokenPeloJTI(t *testing.T) {
 
 func TestLoginInvalido(t *testing.T) {
 	f := newFixture(t)
-	code, out := f.do("POST", "/token", url.Values{"grant_type": {"password"}, "client_id": {"securebank-ui"}, "username": {"ana"}, "password": {"errada"}}, "", "", noAuth)
+	code, out := f.do("POST", "/token", url.Values{"grant_type": {"password"}, "client_id": {"securebank-ui"}, "username": {"ana"}, "password": {f.pass + "x"}}, "", "", noAuth)
 	if code != 400 || out["error"] != "invalid_grant" {
 		t.Errorf("%d %v", code, out)
 	}

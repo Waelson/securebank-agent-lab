@@ -58,7 +58,7 @@ Neste desenho o servidor MCP só traduz o protocolo e o gateway concentra a segu
 Pré-requisitos: Docker com Docker Compose v2 e uma chave da OpenAI.
 
 ```bash
-cp .env.example .env          # preencha OPENAI_API_KEY
+cp .env.example .env          # preencha OPENAI_API_KEY e DEMO_USER_PASSWORD
 docker compose up --build
 ```
 
@@ -68,6 +68,7 @@ Depois abra <http://localhost:3000>.
 |---|---|---|
 | `OPENAI_API_KEY` | agente | obrigatória para conversar |
 | `OPENAI_MODEL` | agente | `gpt-4o-mini` |
+| `DEMO_USER_PASSWORD` | servidor de autorização | obrigatória: senha dos usuários `ana` e `bruno` |
 | `TOKEN_TTL_SECONDS` | servidor de autorização | `60` |
 | `TRANSFER_LIMIT_BRL` | gateway | `1000` |
 

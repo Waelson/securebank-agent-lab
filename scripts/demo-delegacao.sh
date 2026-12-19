@@ -7,6 +7,11 @@
 # Uso: docker compose up -d auth-server account-api && ./scripts/demo-delegacao.sh
 set -euo pipefail
 
+# Lê DEMO_USER_PASSWORD e os segredos do .env da raiz, se existir.
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+if [[ -f "$ROOT/.env" ]]; then set -a; source "$ROOT/.env"; set +a; fi
+: "${DEMO_USER_PASSWORD:?defina DEMO_USER_PASSWORD no .env}"
+
 AUTH=${AUTH:-http://localhost:8082}
 API=${API:-http://localhost:8081}
 AGENT_SECRET=${AGENT_CLIENT_SECRET:-agent-secret}
@@ -24,7 +29,7 @@ exchange() { # $1 = escopo
 }
 
 step "1. Login da Ana (token do usuário)"
-USER_TOKEN=$(curl -s "$AUTH/token" -d grant_type=password -d client_id=securebank-ui -d username=ana -d password=ana123 | jq -r .access_token)
+USER_TOKEN=$(curl -s "$AUTH/token" -d grant_type=password -d client_id=securebank-ui -d username=ana --data-urlencode password="$DEMO_USER_PASSWORD" | jq -r .access_token)
 claims "$USER_TOKEN"
 
 step "2. Ana consente que o agente leia o saldo"
