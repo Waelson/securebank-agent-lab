@@ -75,6 +75,45 @@ A chave fica no `.env` da raiz, que o docker-compose injeta neste serviço. Nunc
 | `AGENT_CLIENT_SECRET` | `agent-secret` | Segredo do cliente `securebank-agent`. |
 | `MAX_STEPS` | `6` | Rodadas de ferramenta por mensagem. |
 | `AUDIT_URL` | `http://audit:8085` | Destino dos eventos de auditoria. |
+| `LANGSMITH_TRACING` | `false` | Liga os traces no LangSmith. |
+| `LANGSMITH_API_KEY` | vazio | Chave do LangSmith. Sem ela, o tracing fica desligado mesmo com `LANGSMITH_TRACING=true`. |
+| `LANGSMITH_PROJECT` | `securebank-agent` | Projeto do LangSmith que recebe os traces. |
+| `LANGSMITH_ENDPOINT` | vazio | Só para a região da UE (`https://eu.api.smith.langchain.com`) ou instalação própria. |
+
+## Observabilidade com o LangSmith
+
+O agente usa o SDK `langsmith` ([`app/tracing.py`](app/tracing.py)). Desligado por padrão; liga com `LANGSMITH_TRACING=true` e `LANGSMITH_API_KEY` no `.env`, e o `/healthz` passa a mostrar `"langsmith_tracing": true`.
+
+Cada requisição a `/chat` ou `/chat/{id}/resume` gera um trace:
+
+```
+agente.chat                     mensagem do usuário → resposta, pendente e passos
+├── mcp:tools/list              ferramentas oferecidas ao modelo
+└── laço                        uma execução do laço (até MAX_STEPS rodadas)
+    ├── modelo                  itens enviados e chamadas sugeridas
+    │   └── ChatOpenAI          span llm do wrap_openai: prompt, ferramentas, tokens
+    ├── mcp:consultar_extrato   argumentos, status do gateway e resultado
+    └── modelo
+        └── ChatOpenAI
+```
+
+- `@traceable` marca o laço (`agente.chat`, `agente.resume`, `laço`), a chamada ao modelo (`modelo`) e as chamadas MCP (`mcp:<ferramenta>`, tipo `tool`).
+- `wrap_openai` envolve o cliente `AsyncOpenAI`, então cada `responses.create` aparece como span `llm` com uso de tokens.
+- O metadado `thread_id` é o `conversation_id`, e o LangSmith agrupa a conversa inteira em um *thread*. O metadado `securebank_trace_id` é o `trace_id` dos eventos de auditoria, para cruzar o trace com o painel.
+
+### O que nunca vai para o LangSmith
+
+São duas barreiras, e as duas são testadas em [`tests/test_tracing.py`](tests/test_tracing.py):
+
+1. **Entradas escolhidas a dedo.** Cada função rastreada declara o que registra. O token do usuário, o actor token e os headers HTTP do cliente MCP nunca são entradas de um span; da chamada MCP vão só a ferramenta, os argumentos e se havia `approval_id`.
+2. **Máscara no cliente.** Tudo o que o SDK envia (entradas, saídas e metadados, inclusive os spans do `wrap_openai`) passa por `tracing.mask` antes de sair:
+   - campos como `authorization`, `token`, `delegated_token`, `password`, `client_secret` e `api_key` viram `[REDACTED]`;
+   - JWTs, `Bearer ...` e chaves no formato da OpenAI ou da Anthropic são trocados por `[REDACTED]` em qualquer texto, inclusive se o usuário colar um token no chat;
+   - CPF vira `***.***.***-**` e conta vira `****-9`, mesmo que algo tenha escapado da máscara do gateway.
+
+Mesmo com tracing desligado, o agente roda dentro de um contexto com tracing desativado, então variáveis `LANGSMITH_*` soltas no ambiente não fazem o SDK enviar nada por conta própria.
+
+O prompt enviado à OpenAI e as respostas do modelo aparecem no trace (mascarados), porque é isso que se quer depurar. Os dados do laboratório são fictícios; com dados reais, avalie também a retenção do projeto no LangSmith.
 
 ## Como rodar
 
@@ -95,7 +134,7 @@ curl -s localhost:8000/chat -H "Authorization: Bearer $TOKEN" -H 'Content-Type: 
 
 A primeira pergunta volta com `pending.kind = consent_required`. Conceda o escopo como em [`scripts/demo-mcp.sh`](../../scripts/demo-mcp.sh) e chame `/chat/{id}/resume`.
 
-Testes (modelo roteirizado e MCP falso, sem rede):
+Testes (modelo roteirizado, MCP falso e LangSmith falso, sem rede):
 
 ```bash
 cd services/agent

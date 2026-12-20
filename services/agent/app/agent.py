@@ -15,8 +15,9 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable
 
+from app import tracing
 from app.audit import Audit
-from app.llm import FunctionCall, Model, to_openai_tool
+from app.llm import FunctionCall, Model, ModelTurn, to_openai_tool
 from app.mcp_client import MCPClient, ToolResult
 
 INSTRUCTIONS = """Você é o assistente virtual do SecureBank e ajuda o usuário com a conta corrente dele.
@@ -114,6 +115,7 @@ class Agent:
         self.conversations[conv.id] = conv
         return conv
 
+    @tracing.traceable(name="agente.chat", process_inputs=tracing.only("message"), process_outputs=lambda r: _trace_result(r))
     async def chat(self, conv: Conversation, message: str, user_token: str, trace: str = "") -> TurnResult:
         trace = trace or new_trace()
         result = TurnResult(conversation_id=conv.id, trace_id=trace)
@@ -125,6 +127,7 @@ class Agent:
         items: list[dict[str, Any]] = carry + [{"role": "user", "content": message}]
         return await self._loop(conv, mcp, tools, items, result)
 
+    @tracing.traceable(name="agente.resume", process_inputs=tracing.only("decision"), process_outputs=lambda r: _trace_result(r))
     async def resume(self, conv: Conversation, decision: str, user_token: str, trace: str = "") -> TurnResult:
         trace = trace or new_trace()
         result = TurnResult(conversation_id=conv.id, trace_id=trace)
@@ -150,13 +153,12 @@ class Agent:
 
     # ---------- laço ----------
 
+    @tracing.traceable(name="laço", process_inputs=tracing.only("items"), process_outputs=lambda r: _trace_result(r))
     async def _loop(self, conv: Conversation, mcp: MCPClient, tools: list[dict[str, Any]], items: list[dict[str, Any]], result: TurnResult) -> TurnResult:
         trace = result.trace_id
         for _ in range(self.max_steps):
             self.audit.emit(trace, "model_request", target="model", detail={"model": self.model.name, "tools": [t["name"] for t in tools]})
-            turn = await self.model.respond(
-                instructions=INSTRUCTIONS, input_items=items, tools=tools, previous_response_id=conv.previous_response_id
-            )
+            turn = await self._respond(items, tools, conv.previous_response_id)
             conv.previous_response_id = turn.response_id
             self.audit.emit(
                 trace,
@@ -173,6 +175,16 @@ class Agent:
             items = outputs
         result.reply = "Não consegui concluir dentro do limite de passos. Pode reformular o pedido?"
         return result
+
+    @tracing.traceable(
+        name="modelo",
+        process_inputs=tracing.only("items", "previous_response_id"),
+        process_outputs=lambda t: {"response_id": t.response_id, "text": t.text, "calls": [{"name": c.name, "arguments": c.arguments} for c in t.calls]},
+    )
+    async def _respond(self, items: list[dict[str, Any]], tools: list[dict[str, Any]], previous_response_id: str | None) -> ModelTurn:
+        """Uma chamada ao modelo. Com o LangSmith ligado, o span da OpenAI
+        (wrap_openai) fica abaixo deste, com prompt, ferramentas e uso."""
+        return await self.model.respond(instructions=INSTRUCTIONS, input_items=items, tools=tools, previous_response_id=previous_response_id)
 
     async def _run_calls(
         self,
@@ -239,6 +251,17 @@ def _step_detail(res: ToolResult) -> dict[str, Any]:
     s = res.structured
     keys = ("reason", "message", "missing_scopes", "approval_id", "summary", "delegated_token")
     return {k: s[k] for k in keys if k in s}
+
+
+def _trace_result(r: TurnResult) -> dict[str, Any]:
+    """Saída de um span do agente. O LangSmith ainda aplica tracing.mask."""
+    return {
+        "conversation_id": r.conversation_id,
+        "trace_id": r.trace_id,
+        "reply": r.reply,
+        "pending": r.pending,
+        "steps": [{"tool": s.tool, "arguments": s.arguments, "status": s.status} for s in r.steps],
+    }
 
 
 def new_trace() -> str:

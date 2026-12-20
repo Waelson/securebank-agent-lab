@@ -8,6 +8,8 @@ from typing import Any
 
 import httpx
 
+from app import tracing
+
 PROTOCOL_VERSION = "2025-06-18"
 META_APPROVAL_ID = "securebank/approval_id"
 
@@ -69,11 +71,22 @@ class MCPClient:
             pass
         return result
 
+    @tracing.traceable(run_type="tool", name="mcp:tools/list", process_inputs=tracing.only())
     async def list_tools(self) -> list[dict[str, Any]]:
         result = await self._rpc("tools/list")
         return list(result.get("tools", []))
 
     async def call_tool(self, name: str, arguments: dict[str, Any], approval_id: str = "") -> ToolResult:
+        # Um span por ferramenta, com o nome dela. Os headers (tokens) não
+        # são entrada do span; só nome, argumentos e se havia aprovação.
+        return await self._call_tool(name, arguments, approval_id, langsmith_extra={"name": f"mcp:{name}"})
+
+    @tracing.traceable(
+        run_type="tool",
+        process_inputs=lambda i: {"tool": i.get("name"), "arguments": i.get("arguments"), "with_approval": bool(i.get("approval_id"))},
+        process_outputs=lambda r: {"is_error": r.is_error, "status": r.status, "structured": r.structured},
+    )
+    async def _call_tool(self, name: str, arguments: dict[str, Any], approval_id: str = "") -> ToolResult:
         params: dict[str, Any] = {"name": name, "arguments": arguments}
         if approval_id:
             # Preenchido pelo código do agente, nunca pelo modelo.

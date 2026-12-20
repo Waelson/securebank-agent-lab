@@ -18,8 +18,9 @@ import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from app import tracing
 from app.actor import ActorTokenProvider
-from app.agent import Agent, ConversationForbidden, ConversationNotFound, NothingPending, TurnResult
+from app.agent import Agent, ConversationForbidden, ConversationNotFound, NothingPending, TurnResult, new_trace
 from app.audit import Audit
 from app.config import settings
 from app.llm import OpenAIModel
@@ -102,14 +103,16 @@ def serialize(r: TurnResult) -> dict[str, Any]:
 
 @app.get("/healthz")
 def healthz() -> dict[str, Any]:
-    return {"status": "ok", "service": "agent", "model": settings.openai_model, "openai_key_configured": bool(settings.openai_api_key)}
+    return {"status": "ok", "service": "agent", "model": settings.openai_model, "openai_key_configured": bool(settings.openai_api_key), "langsmith_tracing": tracing.enabled()}
 
 
 @app.post("/chat")
 async def chat(req: ChatRequest, token: str = Depends(user_token), trace: str = Depends(trace_id), agent: Agent = Depends(get_agent)) -> dict[str, Any]:
     try:
         conv = agent.conversation(req.conversation_id, token_sub(token))
-        return serialize(await agent.chat(conv, req.message, token, trace))
+        trace = trace or new_trace()
+        with tracing.trace_context(thread_id=conv.id, securebank_trace_id=trace):
+            return serialize(await agent.chat(conv, req.message, token, trace))
     except ConversationNotFound as exc:
         raise HTTPException(404, str(exc)) from exc
     except ConversationForbidden as exc:
@@ -122,7 +125,9 @@ async def chat(req: ChatRequest, token: str = Depends(user_token), trace: str = 
 async def resume(conversation_id: str, req: ResumeRequest, token: str = Depends(user_token), trace: str = Depends(trace_id), agent: Agent = Depends(get_agent)) -> dict[str, Any]:
     try:
         conv = agent.conversation(conversation_id, token_sub(token))
-        return serialize(await agent.resume(conv, req.decision, token, trace))
+        trace = trace or new_trace()
+        with tracing.trace_context(thread_id=conv.id, securebank_trace_id=trace):
+            return serialize(await agent.resume(conv, req.decision, token, trace))
     except ConversationNotFound as exc:
         raise HTTPException(404, str(exc)) from exc
     except ConversationForbidden as exc:
