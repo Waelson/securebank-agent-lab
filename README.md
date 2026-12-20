@@ -77,15 +77,42 @@ Depois abra <http://localhost:3000> e entre como `ana` com a senha de `DEMO_USER
 | `DEMO_USER_PASSWORD` | servidor de autorização | obrigatória: senha dos usuários `ana` e `bruno` |
 | `TOKEN_TTL_SECONDS` | servidor de autorização | `60` |
 | `TRANSFER_LIMIT_BRL` | gateway | `1000` |
+| `LANGFUSE_*` | Langfuse e agente | gerados por `scripts/langfuse-setup.sh`; veja abaixo |
 | `LANGSMITH_TRACING` | agente | `false`: liga o envio de traces ao LangSmith |
 | `LANGSMITH_API_KEY` | agente | vazio; obrigatória se o tracing estiver ligado |
 | `LANGSMITH_PROJECT` | agente | `securebank-agent` |
 
 O arquivo `.env` está no `.gitignore` e **nunca** deve ser commitado.
 
-### Observabilidade com o LangSmith (opcional)
+### Observabilidade com o Langfuse (opcional, self-hosted)
 
-O agente pode enviar traces ao [LangSmith](https://smith.langchain.com): cada mensagem vira uma árvore com o laço do agente, cada chamada ao modelo (prompt, ferramentas e uso de tokens) e cada chamada de ferramenta MCP com o resultado do gateway. Vem desligado. Para ligar, preencha no `.env`:
+O [Langfuse](https://langfuse.com) é open source (MIT) e roda no próprio docker-compose, sem enviar nada para fora da máquina. Cada mensagem vira um trace com o laço do agente, cada chamada à OpenAI (prompt, resposta e uso de tokens) e cada chamada de ferramenta MCP com o resultado do gateway. Os traces de uma conversa ficam na mesma *session* do Langfuse.
+
+```bash
+./scripts/langfuse-setup.sh   # uma vez: gera no .env os segredos, as chaves do projeto e a senha do admin
+docker compose -f docker-compose.yml -f docker-compose.langfuse.yml up --build
+```
+
+Abra <http://localhost:3001> e entre com `admin@securebank.local` e a senha de `LANGFUSE_INIT_USER_PASSWORD` no `.env`. O projeto `securebank-agent` já existe, e o agente já manda traces para ele: o [`docker-compose.langfuse.yml`](docker-compose.langfuse.yml) liga `LANGFUSE_TRACING` e passa as chaves. Para não repetir o `-f`, ponha `COMPOSE_FILE=docker-compose.yml:docker-compose.langfuse.yml` no `.env`.
+
+**É pesado.** São seis contêineres a mais: `langfuse-web`, `langfuse-worker`, Postgres, ClickHouse, Redis e MinIO (S3). O Langfuse recomenda 4 núcleos, 16 GiB de memória e 100 GiB de disco para a VM; no Docker Desktop, reserve pelo menos 8 GiB. Por isso ele fica num arquivo separado e o `docker compose up` normal continua leve.
+
+| Variável | Padrão | Descrição |
+|---|---|---|
+| `LANGFUSE_TRACING` | `true` com o arquivo do Langfuse, `false` sem ele | `false` mantém o Langfuse de pé sem enviar traces. |
+| `LANGFUSE_PORT` | `3001` | Porta da UI do Langfuse no host. |
+| `LANGFUSE_IMAGE_TAG` | `4` | Versão das imagens do Langfuse (testado com a 4.101.0). |
+| `LANGFUSE_IMAGE_REGISTRY` | `docker.langfuse.com` | Use `docker.io` se a sua rede bloquear o registro do Langfuse. |
+| `LANGFUSE_MINIO_IMAGE` | `cgr.dev/chainguard/minio` | Alternativa no Docker Hub: `docker.io/chainguard/minio`. |
+| `LANGFUSE_TELEMETRY_ENABLED` | `false` | Telemetria anônima do Langfuse para os mantenedores. |
+
+Diferenças em relação ao compose oficial: a UI vai para a porta 3001, bancos e worker não publicam portas, nenhum segredo tem valor padrão no arquivo (o compose recusa subir sem o `.env` gerado), o cadastro de novos usuários fica desligado e o AI Gateway do Langfuse fica de fora.
+
+Tokens do usuário e do agente nunca entram nos traces, e CPF, números de conta, JWTs e chaves são mascarados antes do envio. Detalhes no [README do agente](services/agent/README.md#observabilidade).
+
+### Observabilidade com o LangSmith (opcional, na nuvem)
+
+Continua disponível como alternativa. Se os dois estiverem ligados, vale o Langfuse. O agente pode enviar traces ao [LangSmith](https://smith.langchain.com): cada mensagem vira uma árvore com o laço do agente, cada chamada ao modelo (prompt, ferramentas e uso de tokens) e cada chamada de ferramenta MCP com o resultado do gateway. Vem desligado. Para ligar, preencha no `.env`:
 
 ```bash
 LANGSMITH_TRACING=true
@@ -93,7 +120,7 @@ LANGSMITH_API_KEY=lsv2_...
 LANGSMITH_PROJECT=securebank-agent
 ```
 
-Os traces de uma conversa ficam agrupados como um *thread* do LangSmith, e o metadado `securebank_trace_id` é o mesmo `trace_id` do painel de auditoria. Tokens do usuário e do agente nunca entram nos traces, e CPF, números de conta, JWTs e chaves são mascarados antes do envio. Detalhes no [README do agente](services/agent/README.md#observabilidade-com-o-langsmith).
+Os traces de uma conversa ficam agrupados como um *thread* do LangSmith, e o metadado `securebank_trace_id` é o mesmo `trace_id` do painel de auditoria. Tokens do usuário e do agente nunca entram nos traces, e CPF, números de conta, JWTs e chaves são mascarados antes do envio. Detalhes no [README do agente](services/agent/README.md#observabilidade).
 
 ### Rodar os cenários sem o agente
 
@@ -148,12 +175,14 @@ O projeto é construído em pull requests incrementais:
 5. UI com o chat e o painel ao vivo, e o serviço de auditoria. ✅
 6. Cenários de teste automatizados e CI. ✅
 7. Observabilidade do agente com o LangSmith. ✅
+8. Langfuse self-hosted no docker-compose. ✅
 
 ## Estrutura
 
 ```
 .
 ├── docker-compose.yml
+├── docker-compose.langfuse.yml  # Langfuse self-hosted (opcional)
 ├── docs/                 # imagens da documentação
 ├── .env.example
 ├── scenarios/            # testes automatizados dos cenários (pytest)

@@ -16,7 +16,14 @@ class Settings(BaseSettings):
     max_steps: int = 6
     port: int = 8000
 
-    # LangSmith (opcional). Desligado por padrão.
+    # Langfuse (opcional, self-hosted no docker-compose). Desligado por padrão.
+    langfuse_tracing: bool = False
+    langfuse_public_key: str = ""
+    langfuse_secret_key: str = ""
+    langfuse_base_url: str = "http://langfuse-web:3000"
+    langfuse_environment: str = "lab"
+
+    # LangSmith (opcional, alternativa na nuvem). Desligado por padrão.
     langsmith_tracing: bool = False
     langsmith_api_key: str = ""
     langsmith_project: str = "securebank-agent"
