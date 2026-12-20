@@ -55,6 +55,8 @@ async def lifespan(app: FastAPI):
         if getattr(app.state, "agent", None) is None:
             app.state.agent = build_agent(http)
         yield
+    # Envia o que ainda estiver na fila do tracing antes de sair.
+    tracing.flush()
 
 
 app = FastAPI(title="SecureBank Agent", version="0.2.0", lifespan=lifespan)
@@ -103,7 +105,7 @@ def serialize(r: TurnResult) -> dict[str, Any]:
 
 @app.get("/healthz")
 def healthz() -> dict[str, Any]:
-    return {"status": "ok", "service": "agent", "model": settings.openai_model, "openai_key_configured": bool(settings.openai_api_key), "langsmith_tracing": tracing.enabled()}
+    return {"status": "ok", "service": "agent", "model": settings.openai_model, "openai_key_configured": bool(settings.openai_api_key), "tracing": tracing.backend(), "langsmith_tracing": tracing.backend() == "langsmith"}
 
 
 @app.post("/chat")

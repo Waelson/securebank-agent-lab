@@ -51,10 +51,13 @@ class OpenAIModel:
     """Modelo da OpenAI pela Responses API, encadeando por previous_response_id."""
 
     def __init__(self, api_key: str, model: str, http_client: Any = None) -> None:
-        from openai import AsyncOpenAI
+        # Com o Langfuse ligado, a classe vem de langfuse.openai e cada chamada
+        # vira uma observação "generation" (prompt, resposta e uso de tokens),
+        # mascarada pelo cliente do Langfuse.
+        AsyncOpenAI = tracing.openai_client_class()
 
         self.client = AsyncOpenAI(api_key=api_key, http_client=http_client)
-        if tracing.enabled():
+        if tracing.backend() == "langsmith":
             # Registra cada chamada à OpenAI (prompt, ferramentas, uso de tokens)
             # como um span "llm", passando pela mesma máscara dos demais.
             from langsmith.wrappers import wrap_openai
@@ -66,6 +69,7 @@ class OpenAIModel:
         kwargs: dict[str, Any] = {"model": self.name, "instructions": instructions, "input": input_items, "tools": tools}
         if previous_response_id:
             kwargs["previous_response_id"] = previous_response_id
+        kwargs.update(tracing.openai_kwargs())
         resp = await self.client.responses.create(**kwargs)
         calls: list[FunctionCall] = []
         for item in resp.output:
