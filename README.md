@@ -77,8 +77,23 @@ Depois abra <http://localhost:3000> e entre como `ana` com a senha de `DEMO_USER
 | `DEMO_USER_PASSWORD` | servidor de autorização | obrigatória: senha dos usuários `ana` e `bruno` |
 | `TOKEN_TTL_SECONDS` | servidor de autorização | `60` |
 | `TRANSFER_LIMIT_BRL` | gateway | `1000` |
+| `LANGSMITH_TRACING` | agente | `false`: liga o envio de traces ao LangSmith |
+| `LANGSMITH_API_KEY` | agente | vazio; obrigatória se o tracing estiver ligado |
+| `LANGSMITH_PROJECT` | agente | `securebank-agent` |
 
 O arquivo `.env` está no `.gitignore` e **nunca** deve ser commitado.
+
+### Observabilidade com o LangSmith (opcional)
+
+O agente pode enviar traces ao [LangSmith](https://smith.langchain.com): cada mensagem vira uma árvore com o laço do agente, cada chamada ao modelo (prompt, ferramentas e uso de tokens) e cada chamada de ferramenta MCP com o resultado do gateway. Vem desligado. Para ligar, preencha no `.env`:
+
+```bash
+LANGSMITH_TRACING=true
+LANGSMITH_API_KEY=lsv2_...
+LANGSMITH_PROJECT=securebank-agent
+```
+
+Os traces de uma conversa ficam agrupados como um *thread* do LangSmith, e o metadado `securebank_trace_id` é o mesmo `trace_id` do painel de auditoria. Tokens do usuário e do agente nunca entram nos traces, e CPF, números de conta, JWTs e chaves são mascarados antes do envio. Detalhes no [README do agente](services/agent/README.md#observabilidade-com-o-langsmith).
 
 ### Rodar os cenários sem o agente
 
@@ -132,6 +147,7 @@ O projeto é construído em pull requests incrementais:
 4. Agente com a OpenAI. ✅
 5. UI com o chat e o painel ao vivo, e o serviço de auditoria. ✅
 6. Cenários de teste automatizados e CI. ✅
+7. Observabilidade do agente com o LangSmith. ✅
 
 ## Estrutura
 

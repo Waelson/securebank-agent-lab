@@ -6,6 +6,8 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from app import tracing
+
 
 @dataclass
 class FunctionCall:
@@ -48,10 +50,16 @@ def to_openai_tool(tool: dict[str, Any]) -> dict[str, Any]:
 class OpenAIModel:
     """Modelo da OpenAI pela Responses API, encadeando por previous_response_id."""
 
-    def __init__(self, api_key: str, model: str) -> None:
+    def __init__(self, api_key: str, model: str, http_client: Any = None) -> None:
         from openai import AsyncOpenAI
 
-        self.client = AsyncOpenAI(api_key=api_key)
+        self.client = AsyncOpenAI(api_key=api_key, http_client=http_client)
+        if tracing.enabled():
+            # Registra cada chamada à OpenAI (prompt, ferramentas, uso de tokens)
+            # como um span "llm", passando pela mesma máscara dos demais.
+            from langsmith.wrappers import wrap_openai
+
+            self.client = wrap_openai(self.client, tracing_extra={"client": tracing.client})
         self.name = model
 
     async def respond(self, *, instructions, input_items, tools, previous_response_id) -> ModelTurn:

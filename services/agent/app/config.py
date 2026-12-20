@@ -16,5 +16,11 @@ class Settings(BaseSettings):
     max_steps: int = 6
     port: int = 8000
 
+    # LangSmith (opcional). Desligado por padrão.
+    langsmith_tracing: bool = False
+    langsmith_api_key: str = ""
+    langsmith_project: str = "securebank-agent"
+    langsmith_endpoint: str = ""
+
 
 settings = Settings()
